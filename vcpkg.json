@@ -1,0 +1,6 @@
+{
+  "name": "dure",
+  "version-string": "0.1.0",
+  "description": "Dure geometry engine and CutDiff machining verification",
+  "dependencies": []
+}

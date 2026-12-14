@@ -1,6 +1,3 @@
-build/
-out/
 .vs/
-CMakeUserPresets.json
+x64/
 *.user
-vcpkg_installed/

@@ -1,0 +1,9 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+  </Configurations>
+  <Project Path="CutDiffCli/CutDiffCli.vcxproj" Id="47064220-891c-409a-b6a9-a99a241423a1" />
+  <Project Path="DureEngine/DureEngine.vcxproj" Id="ad41ba42-161e-47a6-a107-2bac44243873" />
+  <Project Path="DureTests/DureTests.vcxproj" Id="69490c79-808d-4f33-bc85-01943aa2aaea" />
+  <Project Path="DureViewer/DureViewer.vcxproj" Id="07ff0ff4-ca17-49ff-aaaf-a1065315c5ca" />
+</Solution>

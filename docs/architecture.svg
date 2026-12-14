@@ -1,0 +1,275 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Dure 전체 구성도. 구조가 바뀌면 이 파일을 고치고 architecture.png를 다시 만든다 (docs/design.md 6장 참고). -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1330" viewBox="0 0 1600 1330"
+     font-family="'Malgun Gothic', 'Segoe UI', sans-serif" font-size="14" fill="#1f2933">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#52606d"/>
+    </marker>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#1f6feb"/>
+    </marker>
+    <style>
+      .title { font-size: 26px; font-weight: 700; }
+      .sub { font-size: 13px; fill: #52606d; }
+      .proj { fill: #f5f7fa; stroke: #9aa5b1; stroke-width: 1.5; rx: 10; }
+      .projName { font-size: 18px; font-weight: 700; }
+      .kind { font-size: 12px; fill: #7b8794; }
+      .group { fill: #ffffff; stroke: #cbd2d9; stroke-dasharray: 5 4; rx: 8; }
+      .groupName { font-size: 13px; font-weight: 700; fill: #52606d; }
+      .cls { fill: #e6f0ff; stroke: #1f6feb; stroke-width: 1.2; rx: 6; }
+      .mod { fill: #e3f9e5; stroke: #2f9e44; stroke-width: 1.2; rx: 6; }
+      .data { fill: #fff4e0; stroke: #e8890c; stroke-width: 1.2; rx: 6; }
+      .name { font-size: 15px; font-weight: 700; }
+      .small { font-size: 12.5px; }
+      .rel { font-size: 12px; fill: #1f6feb; }
+      .dep { font-size: 12px; fill: #2f9e44; font-weight: 700; }
+      .line { stroke: #52606d; stroke-width: 1.5; fill: none; marker-end: url(#arrow); }
+      .lineBlue { stroke: #1f6feb; stroke-width: 1.5; fill: none; marker-end: url(#arrowBlue); }
+      .section { font-size: 17px; font-weight: 700; }
+      .note { fill: #fffbea; stroke: #d9a400; rx: 8; }
+    </style>
+  </defs>
+
+  <rect width="1600" height="1330" fill="#ffffff"/>
+  <text x="40" y="46" class="title">Dure 전체 구성</text>
+  <text x="270" y="46" class="sub">프로젝트, 모듈, 클래스의 관계와 자료 흐름 · 기준일 2026-12-14</text>
+
+  <!-- ===================== 실행 프로젝트 ===================== -->
+  <text x="40" y="84" class="section">1. 실행 프로젝트</text>
+
+  <!-- CutDiffCli -->
+  <rect x="40" y="100" width="300" height="200" class="proj"/>
+  <text x="58" y="128" class="projName">CutDiffCli</text>
+  <text x="58" y="146" class="kind">콘솔 앱 · 명령행 검증</text>
+  <rect x="58" y="160" width="264" height="124" class="cls"/>
+  <text x="72" y="184" class="name">main.cpp</text>
+  <text x="72" y="206" class="small">명령줄 해석 (--tool, --cell, --tol, --stock)</text>
+  <text x="72" y="226" class="small">요약과 검증 결과 출력</text>
+  <text x="72" y="252" class="rel">UsageError : std::runtime_error</text>
+  <text x="72" y="270" class="rel">(프로그램 전체에서 유일한 상속)</text>
+
+  <!-- DureTests -->
+  <rect x="40" y="330" width="300" height="190" class="proj"/>
+  <text x="58" y="358" class="projName">DureTests</text>
+  <text x="58" y="376" class="kind">콘솔 앱 · 단위 테스트</text>
+  <rect x="58" y="390" width="264" height="114" class="cls"/>
+  <text x="72" y="414" class="name">test_main.cpp</text>
+  <text x="72" y="436" class="small">CHECK 매크로와 실패 횟수</text>
+  <text x="72" y="456" class="small">geom, STL, NC 파서, 공구 하면 계산,</text>
+  <text x="72" y="476" class="small">Z-map, 샘플 검증 (과삭 N20, 미삭 0.172)</text>
+
+  <!-- DureViewer -->
+  <rect x="380" y="100" width="1180" height="420" class="proj"/>
+  <text x="398" y="128" class="projName">DureViewer</text>
+  <text x="510" y="128" class="kind">뷰어 · Win32 창 + Vulkan 1.3 · 네임스페이스 dure::viewer</text>
+
+  <!-- main -->
+  <rect x="398" y="146" width="220" height="150" class="cls"/>
+  <text x="412" y="170" class="name">main.cpp</text>
+  <text x="412" y="192" class="small">객체를 차례로 만들고 소유</text>
+  <text x="412" y="212" class="rel">MainFrame → VulkanDevice</text>
+  <text x="412" y="230" class="rel">→ Renderer → ViewerApp</text>
+  <text x="412" y="254" class="small">주 반복문: 메시지 → 명령</text>
+  <text x="412" y="272" class="small">→ 마우스 입력 → 그리기</text>
+
+  <!-- platform -->
+  <rect x="640" y="146" width="430" height="150" class="group"/>
+  <text x="654" y="166" class="groupName">platform/ · 창과 입력 (Vulkan, 엔진을 모름)</text>
+  <rect x="654" y="178" width="230" height="106" class="cls"/>
+  <text x="666" y="200" class="name">MainFrame</text>
+  <text x="666" y="220" class="small">프레임 창, 메뉴, 상태 표시줄</text>
+  <text x="666" y="238" class="small">뷰 영역(자식 창)</text>
+  <text x="666" y="256" class="small">CATIA 방식 마우스 해석</text>
+  <text x="666" y="274" class="rel">내보냄: Command, ViewInput</text>
+  <rect x="898" y="178" width="158" height="48" class="cls"/>
+  <text x="910" y="198" class="name">FileDialog</text>
+  <text x="910" y="216" class="small">파일 열기 (함수)</text>
+  <rect x="898" y="236" width="158" height="48" class="cls"/>
+  <text x="910" y="256" class="name">TextAtlas</text>
+  <text x="910" y="274" class="small">글꼴 → 글자 텍스처</text>
+
+  <!-- gfx -->
+  <rect x="1090" y="146" width="452" height="150" class="group"/>
+  <text x="1104" y="166" class="groupName">gfx/ · Vulkan (엔진을 모름)</text>
+  <rect x="1104" y="178" width="180" height="106" class="cls"/>
+  <text x="1116" y="200" class="name">VulkanDevice</text>
+  <text x="1116" y="220" class="small">인스턴스, 창 표면</text>
+  <text x="1116" y="238" class="small">그래픽 카드 선택</text>
+  <text x="1116" y="256" class="small">논리 장치, 큐</text>
+  <rect x="1308" y="178" width="220" height="106" class="cls"/>
+  <text x="1320" y="200" class="name">Renderer</text>
+  <text x="1320" y="220" class="small">스왑체인, 4배 MSAA, 파이프라인</text>
+  <text x="1320" y="238" class="small">형상 버퍼, 글자 텍스처, drawFrame</text>
+  <text x="1320" y="256" class="small">shaders/mesh.*, ui.* (3차원, 2차원)</text>
+  <text x="1320" y="274" class="rel">참조: VulkanDevice</text>
+  <path d="M1308,231 L1286,231" class="lineBlue"/>
+
+  <!-- app -->
+  <rect x="398" y="316" width="1144" height="190" class="group"/>
+  <text x="412" y="336" class="groupName">app/ · 뷰어의 동작</text>
+  <rect x="412" y="348" width="330" height="146" class="cls"/>
+  <text x="424" y="370" class="name">ViewerApp</text>
+  <text x="424" y="390" class="small">열린 파일, 검증 결과(VerifyResult) 보관</text>
+  <text x="424" y="408" class="small">메뉴 명령 처리, 화면 구성</text>
+  <text x="424" y="426" class="small" font-weight="700">엔진을 부르는 유일한 곳</text>
+  <text x="424" y="450" class="rel">참조: MainFrame, Renderer</text>
+  <text x="424" y="468" class="rel">소유: Camera, TextAtlas, Overlay, VerifySettings</text>
+  <text x="424" y="486" class="rel">호출: SceneMesh, FileDialog</text>
+
+  <rect x="772" y="348" width="236" height="146" class="cls"/>
+  <text x="784" y="370" class="name">Camera</text>
+  <text x="784" y="390" class="small">평행 투영, Z축 위쪽 고정</text>
+  <text x="784" y="408" class="small">이동, 회전, 확대, 화면 맞춤</text>
+  <text x="784" y="426" class="small">등각 뷰, 평면 뷰</text>
+  <text x="784" y="444" class="small">변환 행렬, 점의 화면 투영</text>
+
+  <rect x="1030" y="348" width="250" height="146" class="cls"/>
+  <text x="1042" y="370" class="name">SceneMesh</text>
+  <text x="1042" y="390" class="small">buildDesignMesh (설계, 회색)</text>
+  <text x="1042" y="408" class="small">buildDeviationMesh (편차 색)</text>
+  <text x="1042" y="426" class="small">buildAxes (좌표축)</text>
+  <text x="1042" y="444" class="small">(함수) 엔진 자료 → 정점</text>
+
+  <rect x="1302" y="348" width="226" height="146" class="cls"/>
+  <text x="1314" y="370" class="name">Overlay</text>
+  <text x="1314" y="390" class="small">2차원 사각형, 선, 글자</text>
+  <text x="1314" y="408" class="small">배경, 범례, NC 줄 레이블</text>
+  <text x="1314" y="426" class="small">축 표시, 안내 문구</text>
+  <text x="1314" y="450" class="rel">참조: TextAtlas</text>
+  <text x="1314" y="468" class="rel">글꼴: assets/fonts (Pretendard)</text>
+
+  <path d="M742,400 L770,400" class="lineBlue"/>
+  <path d="M618,221 L638,221" class="lineBlue"/>
+  <path d="M600,296 L600,346" class="lineBlue"/>
+
+  <!-- 실행 프로젝트 → 엔진 -->
+  <path d="M40,200 L22,200 L22,572 L120,572 L120,596" class="line"/>
+  <path d="M250,520 L250,596" class="line"/>
+  <path d="M577,494 L577,596" class="line"/>
+  <text x="262" y="562" class="sub">프로젝트 참조 (엔진을 사용)</text>
+  <text x="590" y="562" class="sub">ViewerApp만 엔진을 사용</text>
+
+  <!-- ===================== 엔진 ===================== -->
+  <text x="40" y="590" class="section">2. 엔진</text>
+  <rect x="40" y="600" width="1520" height="320" class="proj"/>
+  <text x="58" y="628" class="projName">DureEngine</text>
+  <text x="182" y="628" class="kind">정적 라이브러리 · 표준 라이브러리만 사용 · 화면, 창, GPU 코드 없음 · double 계산</text>
+
+  <rect x="58" y="646" width="270" height="256" class="mod"/>
+  <text x="72" y="670" class="name">geom/ · dure::geom</text>
+  <text x="72" y="694" class="small">Vec3 · x, y, z와 연산</text>
+  <text x="72" y="714" class="small">Aabb · 경계 상자</text>
+  <text x="72" y="734" class="small">Triangle · 꼭짓점 3개</text>
+  <text x="72" y="754" class="small">Mesh · Triangle 묶음, bounds()</text>
+  <text x="72" y="888" class="dep">의존: 없음 (헤더 전용)</text>
+
+  <rect x="352" y="646" width="270" height="256" class="mod"/>
+  <text x="366" y="670" class="name">io/ · dure::io</text>
+  <text x="366" y="694" class="small">readStl(path) → Mesh</text>
+  <text x="366" y="714" class="small">ASCII, Binary 자동 판별</text>
+  <text x="366" y="888" class="dep">의존: geom</text>
+
+  <rect x="646" y="646" width="270" height="256" class="mod"/>
+  <text x="660" y="670" class="name">nc/ · dure::nc</text>
+  <text x="660" y="694" class="small">Tool · 종류, 지름, 코너 반경</text>
+  <text x="660" y="714" class="small">Segment · 시작, 끝, 종류, 줄 번호</text>
+  <text x="660" y="734" class="small">NcProgram · Segment 묶음</text>
+  <text x="660" y="754" class="small">NcParseResult · 프로그램 + 경고</text>
+  <text x="660" y="774" class="small">parseNc, parseNcFile</text>
+  <text x="660" y="888" class="dep">의존: geom</text>
+
+  <rect x="940" y="646" width="290" height="256" class="mod"/>
+  <text x="954" y="670" class="name">zmap/ · dure::zmap</text>
+  <text x="954" y="694" class="small">ZMap · 덱셀 격자 (Z + NC 줄 번호)</text>
+  <text x="954" y="714" class="small">makeStock · 소재 초기화</text>
+  <text x="954" y="734" class="small">makeDesignMap · 설계 최고 Z</text>
+  <text x="954" y="754" class="small">ballSweepZ · 공구 하면 (정확식)</text>
+  <text x="954" y="774" class="small">cutBall · 구간 절삭, 경계 상자 제거</text>
+  <text x="954" y="794" class="small">simulate · 프로그램 전체 절삭</text>
+  <text x="954" y="888" class="dep">의존: geom, nc</text>
+
+  <rect x="1254" y="646" width="288" height="256" class="mod"/>
+  <text x="1268" y="670" class="name">verify/ · dure::verify</text>
+  <text x="1268" y="694" class="small">CellClass · 정상, 미삭, 과삭</text>
+  <text x="1268" y="714" class="small">DeviationMap · 격자점별 편차와 분류</text>
+  <text x="1268" y="734" class="small">Region · 연결 영역의 최대 편차,</text>
+  <text x="1268" y="752" class="small">　위치, NC 줄 번호</text>
+  <text x="1268" y="774" class="small">computeDeviation</text>
+  <text x="1268" y="794" class="small">findRegions (8방향 연결)</text>
+  <text x="1268" y="888" class="dep">의존: zmap</text>
+
+  <!-- 모듈 의존 화살표 (오른쪽이 왼쪽에 의존) -->
+  <path d="M352,840 L330,840" class="line"/>
+  <path d="M646,840 L624,840" class="line"/>
+  <path d="M940,840 L918,840" class="line"/>
+  <path d="M1254,840 L1232,840" class="line"/>
+  <text x="72" y="862" class="sub">화살표 방향 = 의존하는 쪽 → 의존되는 쪽</text>
+
+  <!-- ===================== 자료 흐름 ===================== -->
+  <text x="40" y="964" class="section">3. 자료 흐름 (검증 한 번)</text>
+
+  <rect x="40" y="984" width="150" height="56" class="data"/>
+  <text x="56" y="1008" class="name">STL 파일</text>
+  <text x="56" y="1028" class="small">설계 형상</text>
+  <rect x="230" y="984" width="170" height="56" class="data"/>
+  <text x="246" y="1008" class="name">geom::Mesh</text>
+  <text x="246" y="1028" class="small">io::readStl</text>
+  <rect x="440" y="984" width="250" height="56" class="data"/>
+  <text x="456" y="1008" class="name">설계 Z-map</text>
+  <text x="456" y="1028" class="small">makeDesignMap · 격자점별 최고 Z</text>
+
+  <rect x="40" y="1080" width="150" height="56" class="data"/>
+  <text x="56" y="1104" class="name">NC 파일</text>
+  <text x="56" y="1124" class="small">공구 경로</text>
+  <rect x="230" y="1080" width="170" height="56" class="data"/>
+  <text x="246" y="1104" class="name">nc::NcProgram</text>
+  <text x="246" y="1124" class="small">nc::parseNcFile</text>
+  <rect x="440" y="1080" width="250" height="56" class="data"/>
+  <text x="456" y="1104" class="name">가공 후 Z-map</text>
+  <text x="456" y="1124" class="small">simulate · 최저 Z + NC 줄 번호</text>
+
+  <rect x="440" y="1170" width="250" height="56" class="data"/>
+  <text x="456" y="1194" class="name">소재 Z-map</text>
+  <text x="456" y="1214" class="small">makeStock · 설계 상면 + 여유량</text>
+
+  <rect x="740" y="1032" width="250" height="56" class="data"/>
+  <text x="756" y="1056" class="name">verify::DeviationMap</text>
+  <text x="756" y="1076" class="small">편차 = 가공 후 Z - 설계 Z</text>
+  <rect x="1040" y="1032" width="220" height="56" class="data"/>
+  <text x="1056" y="1056" class="name">verify::Region 목록</text>
+  <text x="1056" y="1076" class="small">과삭(-), 미삭(+) 영역</text>
+  <rect x="1310" y="990" width="250" height="56" class="data"/>
+  <text x="1326" y="1014" class="name">CutDiffCli</text>
+  <text x="1326" y="1034" class="small">위치, 편차, NC 줄 번호 출력</text>
+  <rect x="1310" y="1074" width="250" height="56" class="data"/>
+  <text x="1326" y="1098" class="name">DureViewer</text>
+  <text x="1326" y="1118" class="small">편차 색 형상 + NC 줄 레이블</text>
+
+  <path d="M190,1012 L228,1012" class="line"/>
+  <path d="M400,1012 L438,1012" class="line"/>
+  <path d="M190,1108 L228,1108" class="line"/>
+  <path d="M400,1108 L438,1108" class="line"/>
+  <path d="M565,1170 L565,1138" class="line"/>
+
+  <path d="M690,1012 C715,1012 715,1050 738,1052" class="line"/>
+  <path d="M690,1108 C715,1108 715,1070 738,1068" class="line"/>
+  <path d="M990,1060 L1038,1060" class="line"/>
+  <path d="M1260,1052 C1285,1052 1285,1018 1308,1018" class="line"/>
+  <path d="M1260,1068 C1285,1068 1285,1102 1308,1102" class="line"/>
+  <text x="576" y="1160" class="sub">절삭 전 초기값</text>
+
+  <!-- ===================== 상속과 범례 ===================== -->
+  <rect x="40" y="1250" width="900" height="60" class="note"/>
+  <text x="56" y="1274" class="name">클래스 상속</text>
+  <text x="150" y="1274" class="small">가상 함수나 기반 클래스를 쓰지 않는다. 모든 클래스는 소유(멤버로 가짐)와 참조로만 연결된다.</text>
+  <text x="150" y="1296" class="small">예외는 CutDiffCli의 UsageError(std::runtime_error 상속) 하나뿐이다.</text>
+
+  <rect x="980" y="1250" width="580" height="60" fill="#ffffff" stroke="#cbd2d9" rx="8"/>
+  <rect x="996" y="1262" width="22" height="14" class="cls"/><text x="1026" y="1274" class="small">클래스, 소스</text>
+  <rect x="1126" y="1262" width="22" height="14" class="mod"/><text x="1156" y="1274" class="small">엔진 모듈</text>
+  <rect x="1246" y="1262" width="22" height="14" class="data"/><text x="1276" y="1274" class="small">자료</text>
+  <path d="M996,1294 L1030,1294" class="line"/><text x="1040" y="1298" class="small">의존, 흐름</text>
+  <path d="M1126,1294 L1160,1294" class="lineBlue"/><text x="1170" y="1298" class="small">참조, 소유 (뷰어 내부)</text>
+  <text x="1352" y="1274" class="sub">점선 = 폴더 묶음</text>
+</svg>

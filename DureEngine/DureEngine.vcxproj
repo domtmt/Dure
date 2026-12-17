@@ -93,13 +93,17 @@
     <ClInclude Include="nc\Tool.h" />
     <ClInclude Include="nc\NcProgram.h" />
     <ClInclude Include="nc\NcParser.h" />
+    <ClInclude Include="nc\HeidenhainParser.h" />
     <ClInclude Include="zmap\ZMap.h" />
     <ClInclude Include="zmap\BallCut.h" />
     <ClInclude Include="verify\Deviation.h" />
+    <ClInclude Include="util\Parallel.h" />
+    <ClInclude Include="util\Progress.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="io\StlReader.cpp" />
     <ClCompile Include="nc\NcParser.cpp" />
+    <ClCompile Include="nc\HeidenhainParser.cpp" />
     <ClCompile Include="zmap\ZMap.cpp" />
     <ClCompile Include="zmap\BallCut.cpp" />
     <ClCompile Include="verify\Deviation.cpp" />

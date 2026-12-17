@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+
+#include "util/Parallel.h"
 
 namespace dure::viewer {
 
@@ -40,7 +43,7 @@ void deviationColor(double deviation, verify::CellClass cls, double maxExcess, d
     static const float kExcessHigh[3] = { 0.05f, 0.20f, 0.85f };  // 진한 파랑
     static const float kGougeLow[3] = { 1.00f, 0.70f, 0.30f };    // 주황
     static const float kGougeHigh[3] = { 0.90f, 0.05f, 0.05f };   // 진한 빨강
-    static const float kNoData[3] = { 0.50f, 0.50f, 0.50f };
+    static const float kNoData[3] = { 0.50f, 0.50f, 0.50f }; // 회색: 설계 없음, 미절삭(공구가 지나지 않은 곳)
 
     switch (cls) {
     case verify::CellClass::Excess:
@@ -58,95 +61,190 @@ void deviationColor(double deviation, verify::CellClass cls, double maxExcess, d
     }
 }
 
-MeshData buildDesignMesh(const geom::Mesh& mesh) {
+MeshData buildDesignMesh(const geom::Mesh& mesh, const util::Progress& progress) {
     static const float kGray[4] = { 0.70f, 0.72f, 0.75f, 1.0f };
+    const geom::Vec3 none; // 법선은 그릴 때 삼각형에서 구한다
     MeshData data;
-    data.vertices.reserve(mesh.triangles.size() * 3);
-    for (const geom::Triangle& t : mesh.triangles) {
-        geom::Vec3 n = geom::cross(t.v[1] - t.v[0], t.v[2] - t.v[0]);
-        const double len = geom::length(n);
-        n = len > 0.0 ? n * (1.0 / len) : geom::Vec3(0, 0, 1);
-        for (int k = 0; k < 3; ++k) data.vertices.push_back(makeVertex(t.v[k], n, kGray));
+    data.indices.reserve(mesh.triangles.size() * 3);
+    data.vertices.reserve(mesh.triangles.size() / 2 + 16);
+
+    // 위치(float 세 개의 비트)가 같은 꼭짓점을 찾는 해시 표. 칸에는 정점 번호 + 1이 들어 있고 0이면 빈칸이다.
+    // 충돌하면 다음 칸을 본다. 절반 넘게 차면 두 배로 늘린다.
+    std::vector<std::uint32_t> table(1024, 0);
+    const auto slotOf = [](const float p[3], std::size_t mask) {
+        std::uint32_t bits[3];
+        std::memcpy(bits, p, sizeof(bits));
+        std::uint64_t h = bits[0] * 0x9E3779B185EBCA87ull;
+        h = (h ^ (h >> 29)) + bits[1] * 0xC2B2AE3D27D4EB4Full;
+        h = (h ^ (h >> 31)) + bits[2] * 0x165667B19E3779F9ull;
+        h ^= h >> 32;
+        return static_cast<std::size_t>(h) & mask;
+    };
+    const auto samePosition = [](const float a[3], const float b[3]) {
+        return std::memcmp(a, b, sizeof(float) * 3) == 0;
+    };
+
+    const std::size_t count = mesh.triangles.size();
+    for (std::size_t n = 0; n < count; ++n) {
+        const geom::Triangle& t = mesh.triangles[n];
+        // 65536개마다 진행 상황을 알린다.
+        if (n % 65536 == 0) util::report(progress, static_cast<double>(n) / static_cast<double>(count));
+        for (int k = 0; k < 3; ++k) {
+            if ((data.vertices.size() + 1) * 2 > table.size()) {
+                // 표를 늘리고 지금까지의 정점을 다시 넣는다.
+                std::vector<std::uint32_t> bigger(table.size() * 2, 0);
+                const std::size_t mask = bigger.size() - 1;
+                for (std::size_t i = 0; i < data.vertices.size(); ++i) {
+                    std::size_t slot = slotOf(data.vertices[i].pos, mask);
+                    while (bigger[slot] != 0) slot = (slot + 1) & mask;
+                    bigger[slot] = static_cast<std::uint32_t>(i + 1);
+                }
+                table.swap(bigger);
+            }
+            const Vertex v = makeVertex(t.v[k], none, kGray);
+            const std::size_t mask = table.size() - 1;
+            std::size_t slot = slotOf(v.pos, mask);
+            while (table[slot] != 0 && !samePosition(data.vertices[table[slot] - 1].pos, v.pos)) {
+                slot = (slot + 1) & mask;
+            }
+            if (table[slot] == 0) {
+                data.vertices.push_back(v);
+                table[slot] = static_cast<std::uint32_t>(data.vertices.size());
+            }
+            data.indices.push_back(table[slot] - 1);
+        }
+    }
+    data.vertices.shrink_to_fit();
+    return data;
+}
+
+MeshData buildToolpath(const nc::NcProgram& program, const float cutColor[4], const float rapidColor[4]) {
+    const geom::Vec3 none; // 법선 0: 조명 없이 색 그대로
+    MeshData data;
+    data.vertices.reserve(program.segments.size() * 2);
+    for (const nc::Segment& seg : program.segments) {
+        const float* color = seg.type == nc::MoveType::Rapid ? rapidColor : cutColor;
+        data.vertices.push_back(makeVertex(seg.start, none, color));
+        data.vertices.push_back(makeVertex(seg.end, none, color));
     }
     return data;
 }
 
-MeshData buildDeviationMesh(const zmap::ZMap& cut, const verify::DeviationMap& dev, double bottomZ) {
-    MeshData data;
-    if (cut.nx < 2 || cut.ny < 2) return data;
+namespace {
 
-    // 색의 진하기 기준이 되는 최대 미삭과 최대 과삭
-    double maxExcess = 0.0, maxGouge = 0.0;
-    for (std::size_t i = 0; i < dev.deviation.size(); ++i) {
-        if (dev.cls[i] == verify::CellClass::Excess) maxExcess = (std::max)(maxExcess, dev.deviation[i]);
-        if (dev.cls[i] == verify::CellClass::Gouge) maxGouge = (std::max)(maxGouge, -dev.deviation[i]);
+// 색 지도의 한 단계를 만들기 위한 편차 요약 (칸마다 대표 편차와 분류)
+struct MapLevel {
+    int nx = 0, ny = 0;
+    std::vector<float> deviation;
+    std::vector<verify::CellClass> cls;
+};
+
+// 나쁜 정도: 과삭 > 미삭 > 공차 이내 > 값 없음(설계 없음, 미절삭)
+int badness(verify::CellClass cls) {
+    switch (cls) {
+    case verify::CellClass::Gouge:       return 3;
+    case verify::CellClass::Excess:      return 2;
+    case verify::CellClass::InTolerance: return 1;
+    default:                             return 0;
     }
+}
 
-    // 격자점마다 정점 하나. 법선은 이웃 격자점과의 높이 차로 구한다.
-    data.vertices.reserve(cut.z.size());
-    for (int iy = 0; iy < cut.ny; ++iy) {
-        for (int ix = 0; ix < cut.nx; ++ix) {
-            const std::size_t i = cut.index(ix, iy);
-            const int x0 = (std::max)(ix - 1, 0), x1 = (std::min)(ix + 1, cut.nx - 1);
-            const int y0 = (std::max)(iy - 1, 0), y1 = (std::min)(iy + 1, cut.ny - 1);
-            const double dzdx = (cut.z[cut.index(x1, iy)] - cut.z[cut.index(x0, iy)]) / ((x1 - x0) * cut.cell);
-            const double dzdy = (cut.z[cut.index(ix, y1)] - cut.z[cut.index(ix, y0)]) / ((y1 - y0) * cut.cell);
-            geom::Vec3 n(-dzdx, -dzdy, 1.0);
-            n = n * (1.0 / geom::length(n));
+// 2 x 2칸씩 묶어 절반 크기로 줄인다. 칸 수가 홀수이면 남는 한 줄은 마지막 칸에 함께 묶는다.
+// Deviation은 double(원래 편차) 또는 float(이미 줄인 단계)이다.
+template <typename Deviation>
+MapLevel reduceLevel(int nx, int ny, const Deviation* deviation, const verify::CellClass* cls) {
+    MapLevel out;
+    out.nx = (std::max)(1, nx / 2);
+    out.ny = (std::max)(1, ny / 2);
+    out.deviation.resize(static_cast<std::size_t>(out.nx) * out.ny);
+    out.cls.resize(out.deviation.size());
+    util::parallelFor(static_cast<std::size_t>(out.ny), [&](std::size_t row) {
+        const int j = static_cast<int>(row);
+        const int y0 = j * 2, y1 = (j == out.ny - 1) ? ny : y0 + 2;
+        for (int i = 0; i < out.nx; ++i) {
+            const int x0 = i * 2, x1 = (i == out.nx - 1) ? nx : x0 + 2;
+            verify::CellClass worst = verify::CellClass::NoData;
+            float worstDeviation = 0.0f;
+            for (int y = y0; y < y1; ++y) {
+                for (int x = x0; x < x1; ++x) {
+                    const std::size_t k = static_cast<std::size_t>(y) * nx + x;
+                    const float d = static_cast<float>(deviation[k]);
+                    if (badness(cls[k]) > badness(worst) ||
+                        (cls[k] == worst && std::fabs(d) > std::fabs(worstDeviation))) {
+                        worst = cls[k];
+                        worstDeviation = d;
+                    }
+                }
+            }
+            const std::size_t k = row * out.nx + i;
+            out.cls[k] = worst;
+            out.deviation[k] = worstDeviation;
+        }
+    });
+    return out;
+}
 
+// 칸마다 편차 색을 RGBA 4바이트로 적는다. 값 없는 칸은 0으로 둔다(알파 0).
+template <typename Deviation>
+std::vector<std::uint8_t> colorLevel(int nx, int ny, const Deviation* deviation, const verify::CellClass* cls,
+                                     double maxExcess, double maxGouge) {
+    std::vector<std::uint8_t> out(static_cast<std::size_t>(nx) * ny * 4, 0);
+    util::parallelFor(static_cast<std::size_t>(ny), [&](std::size_t row) {
+        for (int i = 0; i < nx; ++i) {
+            const std::size_t k = row * nx + i;
+            // 설계가 없는 칸과 공구가 지나지 않은 칸은 비워 둔다: 형상의 원래 색(회색)이 보인다.
+            if (cls[k] == verify::CellClass::NoData || cls[k] == verify::CellClass::Uncut) continue;
             float color[4];
-            deviationColor(dev.deviation[i], dev.cls[i], maxExcess, maxGouge, color);
-            data.vertices.push_back(makeVertex(geom::Vec3(cut.x(ix), cut.y(iy), cut.z[i]), n, color));
+            deviationColor(static_cast<double>(deviation[k]), cls[k], maxExcess, maxGouge, color);
+            for (int c = 0; c < 3; ++c) {
+                out[k * 4 + c] = static_cast<std::uint8_t>(std::lround(std::clamp(color[c], 0.0f, 1.0f) * 255.0f));
+            }
+            out[k * 4 + 3] = 255;
         }
-    }
-
-    // 격자 칸마다 삼각형 두 개
-    data.indices.reserve(static_cast<std::size_t>(cut.nx - 1) * (cut.ny - 1) * 6);
-    for (int iy = 0; iy + 1 < cut.ny; ++iy) {
-        for (int ix = 0; ix + 1 < cut.nx; ++ix) {
-            const std::uint32_t a = static_cast<std::uint32_t>(cut.index(ix, iy));
-            const std::uint32_t b = static_cast<std::uint32_t>(cut.index(ix + 1, iy));
-            const std::uint32_t c = static_cast<std::uint32_t>(cut.index(ix + 1, iy + 1));
-            const std::uint32_t d = static_cast<std::uint32_t>(cut.index(ix, iy + 1));
-            data.indices.insert(data.indices.end(), { a, b, c, a, c, d });
-        }
-    }
-
-    // 둘레의 옆면: 이웃한 두 격자점에서 bottomZ까지 내려가는 사각형
-    static const float kSide[4] = { 0.62f, 0.64f, 0.67f, 1.0f };
-    const auto wall = [&](int ax, int ay, int bx, int by, const geom::Vec3& normal) {
-        const geom::Vec3 a(cut.x(ax), cut.y(ay), cut.z[cut.index(ax, ay)]);
-        const geom::Vec3 b(cut.x(bx), cut.y(by), cut.z[cut.index(bx, by)]);
-        const std::uint32_t base = static_cast<std::uint32_t>(data.vertices.size());
-        data.vertices.push_back(makeVertex(a, normal, kSide));
-        data.vertices.push_back(makeVertex(b, normal, kSide));
-        data.vertices.push_back(makeVertex(geom::Vec3(b.x, b.y, bottomZ), normal, kSide));
-        data.vertices.push_back(makeVertex(geom::Vec3(a.x, a.y, bottomZ), normal, kSide));
-        data.indices.insert(data.indices.end(), { base, base + 1, base + 2, base, base + 2, base + 3 });
-    };
-    for (int ix = 0; ix + 1 < cut.nx; ++ix) {
-        wall(ix, 0, ix + 1, 0, geom::Vec3(0, -1, 0));
-        wall(ix, cut.ny - 1, ix + 1, cut.ny - 1, geom::Vec3(0, 1, 0));
-    }
-    for (int iy = 0; iy + 1 < cut.ny; ++iy) {
-        wall(0, iy, 0, iy + 1, geom::Vec3(-1, 0, 0));
-        wall(cut.nx - 1, iy, cut.nx - 1, iy + 1, geom::Vec3(1, 0, 0));
-    }
-    return data;
+    });
+    return out;
 }
 
-MeshData buildAxes(double length) {
-    static const float kRed[4] = { 0.95f, 0.25f, 0.25f, 1.0f };
-    static const float kGreen[4] = { 0.25f, 0.85f, 0.25f, 1.0f };
-    static const float kBlue[4] = { 0.35f, 0.50f, 1.00f, 1.0f };
-    const geom::Vec3 origin, none;
-    MeshData data;
-    data.vertices = {
-        makeVertex(origin, none, kRed), makeVertex(geom::Vec3(length, 0, 0), none, kRed),
-        makeVertex(origin, none, kGreen), makeVertex(geom::Vec3(0, length, 0), none, kGreen),
-        makeVertex(origin, none, kBlue), makeVertex(geom::Vec3(0, 0, length), none, kBlue),
-    };
-    return data;
+} // namespace
+
+ColorMap buildDeviationColorMap(const verify::DeviationMap& dev, const zmap::ZMap& cut, double maxExcess,
+                                double maxGouge, int maxSize) {
+    ColorMap map;
+    // 격자점이 칸의 가운데이므로, 덮는 범위는 첫 격자점에서 반 칸 바깥부터다.
+    map.minX = cut.originX - cut.cell * 0.5;
+    map.minY = cut.originY - cut.cell * 0.5;
+    map.sizeX = cut.nx * cut.cell;
+    map.sizeY = cut.ny * cut.cell;
+    if (dev.nx <= 0 || dev.ny <= 0) return map;
+
+    // 단계 0: 텍스처 크기 한도 안이면 원래 편차를 그대로 쓴다. 넘으면 한도 안에 들어올 때까지 먼저 줄인다.
+    MapLevel level; // 지금 단계의 요약 (원래 편차를 쓰는 동안은 비어 있다)
+    if (dev.nx <= maxSize && dev.ny <= maxSize) {
+        map.nx = dev.nx;
+        map.ny = dev.ny;
+        map.levels.push_back(colorLevel(dev.nx, dev.ny, dev.deviation.data(), dev.cls.data(), maxExcess, maxGouge));
+        level = reduceLevel(dev.nx, dev.ny, dev.deviation.data(), dev.cls.data());
+    } else {
+        level = reduceLevel(dev.nx, dev.ny, dev.deviation.data(), dev.cls.data());
+        while (level.nx > maxSize || level.ny > maxSize) {
+            level = reduceLevel(level.nx, level.ny, level.deviation.data(), level.cls.data());
+        }
+        map.nx = level.nx;
+        map.ny = level.ny;
+        map.levels.push_back(colorLevel(level.nx, level.ny, level.deviation.data(), level.cls.data(),
+                                        maxExcess, maxGouge));
+        level = reduceLevel(level.nx, level.ny, level.deviation.data(), level.cls.data());
+    }
+    // 나머지 단계: 한 칸이 될 때까지 절반씩 줄인다. level은 항상 "다음에 넣을 단계"다.
+    while (map.levels.size() < 32) {
+        const int k = static_cast<int>(map.levels.size());
+        if ((map.nx >> k) == 0 && (map.ny >> k) == 0) break;
+        map.levels.push_back(colorLevel(level.nx, level.ny, level.deviation.data(), level.cls.data(),
+                                        maxExcess, maxGouge));
+        if (level.nx == 1 && level.ny == 1) break;
+        level = reduceLevel(level.nx, level.ny, level.deviation.data(), level.cls.data());
+    }
+    return map;
 }
 
 } // namespace dure::viewer

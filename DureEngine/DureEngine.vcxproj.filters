@@ -32,7 +32,16 @@
     <ClInclude Include="nc\NcParser.h">
       <Filter>헤더 파일</Filter>
     </ClInclude>
+    <ClInclude Include="nc\HeidenhainParser.h">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
     <ClInclude Include="zmap\ZMap.h">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClInclude Include="util\Parallel.h">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClInclude Include="util\Progress.h">
       <Filter>헤더 파일</Filter>
     </ClInclude>
     <ClInclude Include="zmap\BallCut.h">
@@ -47,6 +56,9 @@
       <Filter>소스 파일</Filter>
     </ClCompile>
     <ClCompile Include="nc\NcParser.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClCompile Include="nc\HeidenhainParser.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>
     <ClCompile Include="zmap\ZMap.cpp">

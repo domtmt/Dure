@@ -7,6 +7,7 @@
 
 #include "geom/Aabb.h"
 #include "geom/Mesh.h"
+#include "util/Progress.h"
 
 namespace dure::zmap {
 
@@ -51,6 +52,7 @@ ZMap makeStock(const geom::Aabb& designBounds, double cell, double allowance);
 
 // 설계 Z-map: 삼각형을 grid와 같은 격자에 투영하여 칸마다 가장 높은 Z를 기록한다.
 // 어떤 삼각형도 덮지 않는 칸은 ZMap::kNoZ로 남는다.
-ZMap makeDesignMap(const geom::Mesh& mesh, const ZMap& grid);
+// progress를 주면 진행 상황을 알린다 (util/Progress.h). 여러 스레드가 일하지만 한 번에 하나씩만 부른다.
+ZMap makeDesignMap(const geom::Mesh& mesh, const ZMap& grid, const util::Progress& progress = {});
 
 } // namespace dure::zmap

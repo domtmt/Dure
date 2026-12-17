@@ -1,9 +1,9 @@
 #include "io/StlReader.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <fstream>
-#include <iterator>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -37,12 +37,37 @@ bool isBinary(const std::vector<char>& data) {
     return kBinaryHeaderSize + kBinaryTriangleSize * count == data.size();
 }
 
-geom::Mesh parseBinary(const std::vector<char>& data) {
+// 진행률에서 파일 읽기가 차지하는 몫. 나머지는 읽은 내용을 삼각형으로 바꾸는 일이다.
+// 큰 파일은 디스크에서 읽는 시간이 대부분이라 읽기 쪽을 크게 잡았다 (어림값).
+constexpr double kReadShare = 0.7;
+constexpr std::size_t kReadChunk = std::size_t{ 4 } << 20;   // 한 번에 읽는 크기 (4 MB)
+constexpr std::uint32_t kReportTriangles = 1u << 16;         // 이만큼의 삼각형마다 진행 상황을 알린다
+
+// 파일 내용을 통째로 읽는다. 조각마다 진행 상황(0 ~ kReadShare)을 알린다.
+std::vector<char> readAll(std::ifstream& file, std::uintmax_t size, const util::Progress& progress) {
+    std::vector<char> data(static_cast<std::size_t>(size));
+    std::size_t done = 0;
+    while (done < data.size()) {
+        const std::size_t want = (std::min)(kReadChunk, data.size() - done);
+        file.read(data.data() + done, static_cast<std::streamsize>(want));
+        const std::size_t got = static_cast<std::size_t>(file.gcount());
+        if (got == 0) break; // 읽는 사이에 파일이 줄었다
+        done += got;
+        util::report(progress, kReadShare * static_cast<double>(done) / static_cast<double>(data.size()));
+    }
+    data.resize(done);
+    return data;
+}
+
+geom::Mesh parseBinary(const std::vector<char>& data, const util::Progress& progress) {
     geom::Mesh mesh;
     const std::uint32_t count = readU32(data.data() + 80);
     mesh.triangles.reserve(count);
     const char* p = data.data() + kBinaryHeaderSize;
     for (std::uint32_t i = 0; i < count; ++i, p += kBinaryTriangleSize) {
+        if (i % kReportTriangles == 0) {
+            util::report(progress, kReadShare + (1.0 - kReadShare) * i / count);
+        }
         geom::Triangle t;
         for (int k = 0; k < 3; ++k) {
             const char* q = p + 12 + 12 * k; // 법선 12바이트를 건너뜀
@@ -53,9 +78,10 @@ geom::Mesh parseBinary(const std::vector<char>& data) {
     return mesh;
 }
 
-geom::Mesh parseAscii(const std::vector<char>& data) {
+geom::Mesh parseAscii(const std::vector<char>& data, const util::Progress& progress) {
     geom::Mesh mesh;
     std::istringstream in(std::string(data.begin(), data.end()));
+    const double size = static_cast<double>((std::max)(data.size(), std::size_t{ 1 }));
     std::string token;
     geom::Triangle t;
     int filled = 0; // 현재 삼각형에 채운 꼭짓점 수
@@ -69,6 +95,11 @@ geom::Mesh parseAscii(const std::vector<char>& data) {
         if (filled == 3) {
             mesh.triangles.push_back(t);
             filled = 0;
+            // 읽은 위치로 진행 상황을 알린다.
+            if (progress && mesh.triangles.size() % 4096 == 0) {
+                const double at = static_cast<double>(in.tellg());
+                if (at >= 0.0) util::report(progress, kReadShare + (1.0 - kReadShare) * (std::min)(at / size, 1.0));
+            }
         }
     }
     return mesh;
@@ -76,15 +107,19 @@ geom::Mesh parseAscii(const std::vector<char>& data) {
 
 } // namespace
 
-geom::Mesh readStl(const std::filesystem::path& path) {
+geom::Mesh readStl(const std::filesystem::path& path, const util::Progress& progress) {
     std::ifstream file(path, std::ios::binary);
     if (!file) {
         throw std::runtime_error("STL: cannot open file: " + path.string());
     }
-    const std::vector<char> data((std::istreambuf_iterator<char>(file)),
-                                 std::istreambuf_iterator<char>());
+    std::error_code ec;
+    const std::uintmax_t size = std::filesystem::file_size(path, ec);
+    if (ec) throw std::runtime_error("STL: cannot open file: " + path.string());
+    util::report(progress, 0.0);
+    const std::vector<char> data = readAll(file, size, progress);
 
-    geom::Mesh mesh = isBinary(data) ? parseBinary(data) : parseAscii(data);
+    geom::Mesh mesh = isBinary(data) ? parseBinary(data, progress) : parseAscii(data, progress);
+    util::report(progress, 1.0);
     if (mesh.triangles.empty()) {
         throw std::runtime_error("STL: no triangles in file: " + path.string());
     }

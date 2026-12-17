@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Dure 전체 구성도. 구조가 바뀌면 이 파일을 고치고 architecture.png를 다시 만든다 (docs/design.md 6장 참고). -->
-<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1330" viewBox="0 0 1600 1330"
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1530" viewBox="0 0 1600 1530"
      font-family="'Malgun Gothic', 'Segoe UI', sans-serif" font-size="14" fill="#1f2933">
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
@@ -20,6 +20,7 @@
       .cls { fill: #e6f0ff; stroke: #1f6feb; stroke-width: 1.2; rx: 6; }
       .mod { fill: #e3f9e5; stroke: #2f9e44; stroke-width: 1.2; rx: 6; }
       .data { fill: #fff4e0; stroke: #e8890c; stroke-width: 1.2; rx: 6; }
+      .ext { fill: #f3e8ff; stroke: #7b3fbf; stroke-width: 1.2; rx: 6; }
       .name { font-size: 15px; font-weight: 700; }
       .small { font-size: 12.5px; }
       .rel { font-size: 12px; fill: #1f6feb; }
@@ -31,9 +32,9 @@
     </style>
   </defs>
 
-  <rect width="1600" height="1330" fill="#ffffff"/>
+  <rect width="1600" height="1530" fill="#ffffff"/>
   <text x="40" y="46" class="title">Dure 전체 구성</text>
-  <text x="270" y="46" class="sub">프로젝트, 모듈, 클래스의 관계와 자료 흐름 · 기준일 2026-12-14</text>
+  <text x="270" y="46" class="sub">프로젝트, 모듈, 클래스의 관계와 자료 흐름 · 기준일 2026-12-17</text>
 
   <!-- ===================== 실행 프로젝트 ===================== -->
   <text x="40" y="84" class="section">1. 실행 프로젝트</text>
@@ -47,7 +48,7 @@
   <text x="72" y="206" class="small">명령줄 해석 (--tool, --cell, --tol, --stock)</text>
   <text x="72" y="226" class="small">요약과 검증 결과 출력</text>
   <text x="72" y="252" class="rel">UsageError : std::runtime_error</text>
-  <text x="72" y="270" class="rel">(프로그램 전체에서 유일한 상속)</text>
+  <text x="72" y="270" class="rel">(명령줄 사용법 오류)</text>
 
   <!-- DureTests -->
   <rect x="40" y="330" width="300" height="190" class="proj"/>
@@ -58,6 +59,7 @@
   <text x="72" y="436" class="small">CHECK 매크로와 실패 횟수</text>
   <text x="72" y="456" class="small">geom, STL, NC 파서, 공구 하면 계산,</text>
   <text x="72" y="476" class="small">Z-map, 샘플 검증 (과삭 N20, 미삭 0.172)</text>
+  <text x="72" y="496" class="small">STEP, IGES 읽기 (DureCad)</text>
 
   <!-- DureViewer -->
   <rect x="380" y="100" width="1180" height="420" class="proj"/>
@@ -78,16 +80,19 @@
   <text x="654" y="166" class="groupName">platform/ · 창과 입력 (Vulkan, 엔진을 모름)</text>
   <rect x="654" y="178" width="230" height="106" class="cls"/>
   <text x="666" y="200" class="name">MainFrame</text>
-  <text x="666" y="220" class="small">프레임 창, 메뉴, 상태 표시줄</text>
-  <text x="666" y="238" class="small">뷰 영역(자식 창)</text>
-  <text x="666" y="256" class="small">CATIA 방식 마우스 해석</text>
+  <text x="666" y="220" class="small">프레임 창, 메뉴, 보기 툴바</text>
+  <text x="666" y="238" class="small">상태 표시줄, 뷰 영역(자식 창)</text>
+  <text x="666" y="256" class="small">CATIA 방식 마우스 해석, 클릭</text>
   <text x="666" y="274" class="rel">내보냄: Command, ViewInput</text>
-  <rect x="898" y="178" width="158" height="48" class="cls"/>
+  <rect x="898" y="178" width="158" height="30" class="cls"/>
   <text x="910" y="198" class="name">FileDialog</text>
-  <text x="910" y="216" class="small">파일 열기 (함수)</text>
-  <rect x="898" y="236" width="158" height="48" class="cls"/>
-  <text x="910" y="256" class="name">TextAtlas</text>
-  <text x="910" y="274" class="small">글꼴 → 글자 텍스처</text>
+  <text x="996" y="198" class="small">파일 열기</text>
+  <rect x="898" y="216" width="158" height="30" class="cls"/>
+  <text x="910" y="236" class="name">CodePanel</text>
+  <text x="996" y="236" class="small">NC 코드</text>
+  <rect x="898" y="254" width="158" height="30" class="cls"/>
+  <text x="910" y="274" class="name">TextAtlas</text>
+  <text x="996" y="274" class="small">글자 그림</text>
 
   <!-- gfx -->
   <rect x="1090" y="146" width="452" height="150" class="group"/>
@@ -101,7 +106,7 @@
   <text x="1320" y="200" class="name">Renderer</text>
   <text x="1320" y="220" class="small">스왑체인, 4배 MSAA, 파이프라인</text>
   <text x="1320" y="238" class="small">형상 버퍼, 글자 텍스처, drawFrame</text>
-  <text x="1320" y="256" class="small">shaders/mesh.*, ui.* (3차원, 2차원)</text>
+  <text x="1320" y="256" class="small">shaders/mesh*.*, ui.* (3차원, 2차원)</text>
   <text x="1320" y="274" class="rel">참조: VulkanDevice</text>
   <path d="M1308,231 L1286,231" class="lineBlue"/>
 
@@ -110,26 +115,28 @@
   <text x="412" y="336" class="groupName">app/ · 뷰어의 동작</text>
   <rect x="412" y="348" width="330" height="146" class="cls"/>
   <text x="424" y="370" class="name">ViewerApp</text>
-  <text x="424" y="390" class="small">열린 파일, 검증 결과(VerifyResult) 보관</text>
-  <text x="424" y="408" class="small">메뉴 명령 처리, 화면 구성</text>
-  <text x="424" y="426" class="small" font-weight="700">엔진을 부르는 유일한 곳</text>
+  <text x="424" y="390" class="small">설계, NC 목록(Program), 결과, 고른 위치, 작업(Job) 2개</text>
+  <text x="424" y="408" class="small">작업 스레드: 읽기, 검증 준비(백그라운드), 검증</text>
+  <text x="424" y="426" class="small" font-weight="700">엔진과 DureCad를 부르는 유일한 곳</text>
   <text x="424" y="450" class="rel">참조: MainFrame, Renderer</text>
   <text x="424" y="468" class="rel">소유: Camera, TextAtlas, Overlay, VerifySettings</text>
-  <text x="424" y="486" class="rel">호출: SceneMesh, FileDialog</text>
+  <text x="424" y="486" class="rel">호출: SceneMesh, ResultView, FileDialog</text>
 
   <rect x="772" y="348" width="236" height="146" class="cls"/>
   <text x="784" y="370" class="name">Camera</text>
-  <text x="784" y="390" class="small">평행 투영, Z축 위쪽 고정</text>
+  <text x="784" y="390" class="small">평행 투영, 화면 기준 회전 (한계 없음)</text>
   <text x="784" y="408" class="small">이동, 회전, 확대, 화면 맞춤</text>
-  <text x="784" y="426" class="small">등각 뷰, 평면 뷰</text>
+  <text x="784" y="426" class="small">표준 뷰 일곱 가지 (등각, 평면, 정면 ...)</text>
   <text x="784" y="444" class="small">변환 행렬, 점의 화면 투영</text>
 
-  <rect x="1030" y="348" width="250" height="146" class="cls"/>
+  <rect x="1030" y="348" width="250" height="64" class="cls"/>
   <text x="1042" y="370" class="name">SceneMesh</text>
-  <text x="1042" y="390" class="small">buildDesignMesh (설계, 회색)</text>
-  <text x="1042" y="408" class="small">buildDeviationMesh (편차 색)</text>
-  <text x="1042" y="426" class="small">buildAxes (좌표축)</text>
-  <text x="1042" y="444" class="small">(함수) 엔진 자료 → 정점</text>
+  <text x="1042" y="390" class="small">설계 형상, 툴패스, 축 → 정점 · 편차 색</text>
+  <text x="1042" y="405" class="small">(함수)</text>
+  <rect x="1030" y="420" width="250" height="74" class="cls"/>
+  <text x="1042" y="442" class="name">ResultView</text>
+  <text x="1042" y="462" class="small">결과 형상: 단계(2^k칸 간격) + 타일</text>
+  <text x="1042" y="480" class="small">확대율에 맞는 단계, 보이는 타일만</text>
 
   <rect x="1302" y="348" width="226" height="146" class="cls"/>
   <text x="1314" y="370" class="name">Overlay</text>
@@ -144,14 +151,58 @@
   <path d="M600,296 L600,346" class="lineBlue"/>
 
   <!-- 실행 프로젝트 → 엔진 -->
-  <path d="M40,200 L22,200 L22,572 L120,572 L120,596" class="line"/>
-  <path d="M250,520 L250,596" class="line"/>
-  <path d="M577,494 L577,596" class="line"/>
-  <text x="262" y="562" class="sub">프로젝트 참조 (엔진을 사용)</text>
-  <text x="590" y="562" class="sub">ViewerApp만 엔진을 사용</text>
+  <path d="M40,200 L22,200 L22,772 L120,772 L120,796" class="line"/>
+  <path d="M250,520 L250,796" class="line"/>
+  <path d="M577,494 L577,796" class="line"/>
+  <text x="262" y="770" class="sub">프로젝트 참조 (엔진을 사용)</text>
+  <text x="590" y="770" class="sub">ViewerApp만 엔진을 사용</text>
 
+  <!-- 실행 프로젝트 → DureCad (세 프로젝트의 선에서 갈라져 나온다) -->
+  <path d="M22,660 L698,660" class="line"/>
+  <circle cx="22" cy="660" r="3.5" fill="#52606d"/>
+  <circle cx="250" cy="660" r="3.5" fill="#52606d"/>
+  <circle cx="577" cy="660" r="3.5" fill="#52606d"/>
+  <text x="262" y="650" class="sub">프로젝트 참조 (DureCad를 사용)</text>
+  <text x="262" y="682" class="sub">설계 형상은 모두 DureCad로 연다</text>
+
+  <!-- ===================== CAD 리더 ===================== -->
+  <text x="700" y="576" class="section">2. CAD 리더</text>
+  <rect x="700" y="590" width="860" height="160" class="proj"/>
+  <text x="718" y="618" class="projName">DureCad</text>
+  <text x="810" y="618" class="kind">정적 라이브러리 · 네임스페이스 dure::cad · 외부 라이브러리가 필요한 코드는 여기에만 둔다</text>
+
+  <rect x="718" y="632" width="250" height="104" class="cls"/>
+  <text x="730" y="654" class="name">DesignReader</text>
+  <text x="730" y="674" class="small">DesignModel: load → tessellate, heights</text>
+  <text x="730" y="692" class="small">readDesign(path) → Mesh (한 번에)</text>
+  <text x="730" y="710" class="small">캐시: 변환 결과, 설계 높이 · 진행, 취소</text>
+  <text x="730" y="728" class="rel">호출: io::readStl, StepIgesReader</text>
+
+  <rect x="984" y="632" width="300" height="104" class="cls"/>
+  <text x="996" y="654" class="name">StepIgesReader</text>
+  <text x="996" y="674" class="small">loadStep, loadIges → SurfaceShape</text>
+  <text x="996" y="692" class="small">tessellate(오차) → Mesh (기본 0.001 mm)</text>
+  <text x="996" y="710" class="small">단위 mm 변환, IGES 봉합, 삼각형 분할</text>
+  <text x="996" y="728" class="rel">OCCT를 쓰는 유일한 파일</text>
+
+  <rect x="1300" y="632" width="244" height="104" class="ext"/>
+  <text x="1312" y="654" class="name">OpenCASCADE (OCCT)</text>
+  <text x="1312" y="674" class="small">외부 라이브러리 · vcpkg로 설치</text>
+  <text x="1312" y="692" class="small">STEP, IGES 리더</text>
+  <text x="1312" y="710" class="small">곡면 → 삼각형 (BRepMesh)</text>
+  <text x="1312" y="728" class="small">LGPL 2.1 · DLL 연결</text>
+
+  <path d="M968,684 L982,684" class="lineBlue"/>
+  <path d="M1284,684 L1298,684" class="lineBlue"/>
+
+  <!-- DureCad → 엔진 -->
+  <path d="M1130,750 L1130,796" class="line"/>
+  <text x="1142" y="778" class="sub">프로젝트 참조 (geom, io, zmap 사용). 엔진은 DureCad를 모른다</text>
+
+  <!-- 여기부터는 DureCad 칸만큼 아래로 내려 그린다 -->
+  <g transform="translate(0,200)">
   <!-- ===================== 엔진 ===================== -->
-  <text x="40" y="590" class="section">2. 엔진</text>
+  <text x="40" y="590" class="section">3. 엔진</text>
   <rect x="40" y="600" width="1520" height="320" class="proj"/>
   <text x="58" y="628" class="projName">DureEngine</text>
   <text x="182" y="628" class="kind">정적 라이브러리 · 표준 라이브러리만 사용 · 화면, 창, GPU 코드 없음 · double 계산</text>
@@ -162,13 +213,16 @@
   <text x="72" y="714" class="small">Aabb · 경계 상자</text>
   <text x="72" y="734" class="small">Triangle · 꼭짓점 3개</text>
   <text x="72" y="754" class="small">Mesh · Triangle 묶음, bounds()</text>
-  <text x="72" y="888" class="dep">의존: 없음 (헤더 전용)</text>
+  <text x="72" y="800" class="name">util/ · dure::util</text>
+  <text x="72" y="824" class="small">parallelFor · 일을 여러 스레드에 분배</text>
+  <text x="72" y="842" class="small">Progress, Canceled · 진행률 알림, 취소</text>
+  <text x="72" y="888" class="dep">의존: 없음 (둘 다 헤더 전용)</text>
 
   <rect x="352" y="646" width="270" height="256" class="mod"/>
   <text x="366" y="670" class="name">io/ · dure::io</text>
   <text x="366" y="694" class="small">readStl(path) → Mesh</text>
   <text x="366" y="714" class="small">ASCII, Binary 자동 판별</text>
-  <text x="366" y="888" class="dep">의존: geom</text>
+  <text x="366" y="888" class="dep">의존: geom, util</text>
 
   <rect x="646" y="646" width="270" height="256" class="mod"/>
   <text x="660" y="670" class="name">nc/ · dure::nc</text>
@@ -176,18 +230,21 @@
   <text x="660" y="714" class="small">Segment · 시작, 끝, 종류, 줄 번호</text>
   <text x="660" y="734" class="small">NcProgram · Segment 묶음</text>
   <text x="660" y="754" class="small">NcParseResult · 프로그램 + 경고</text>
-  <text x="660" y="774" class="small">parseNc, parseNcFile</text>
-  <text x="660" y="888" class="dep">의존: geom</text>
+  <text x="660" y="774" class="small">parseNc, parseNcText, parseNcFile</text>
+  <text x="660" y="794" class="small">NcParser · ISO G코드</text>
+  <text x="660" y="814" class="small">HeidenhainParser · 대화형 (.h)</text>
+  <text x="660" y="834" class="small">L, CC + C 원호, 데이텀 이동, Q</text>
+  <text x="660" y="888" class="dep">의존: geom, util</text>
 
   <rect x="940" y="646" width="290" height="256" class="mod"/>
   <text x="954" y="670" class="name">zmap/ · dure::zmap</text>
   <text x="954" y="694" class="small">ZMap · 덱셀 격자 (Z + NC 줄 번호)</text>
   <text x="954" y="714" class="small">makeStock · 소재 초기화</text>
-  <text x="954" y="734" class="small">makeDesignMap · 설계 최고 Z</text>
+  <text x="954" y="734" class="small">makeDesignMap · 설계 최고 Z (병렬)</text>
   <text x="954" y="754" class="small">ballSweepZ · 공구 하면 (정확식)</text>
   <text x="954" y="774" class="small">cutBall · 구간 절삭, 경계 상자 제거</text>
-  <text x="954" y="794" class="small">simulate · 프로그램 전체 절삭</text>
-  <text x="954" y="888" class="dep">의존: geom, nc</text>
+  <text x="954" y="794" class="small">simulate · 프로그램 전체 절삭 (병렬)</text>
+  <text x="954" y="888" class="dep">의존: geom, nc, util</text>
 
   <rect x="1254" y="646" width="288" height="256" class="mod"/>
   <text x="1268" y="670" class="name">verify/ · dure::verify</text>
@@ -204,17 +261,17 @@
   <path d="M646,840 L624,840" class="line"/>
   <path d="M940,840 L918,840" class="line"/>
   <path d="M1254,840 L1232,840" class="line"/>
-  <text x="72" y="862" class="sub">화살표 방향 = 의존하는 쪽 → 의존되는 쪽</text>
+  <text x="72" y="866" class="sub">화살표 방향 = 의존하는 쪽 → 의존되는 쪽</text>
 
   <!-- ===================== 자료 흐름 ===================== -->
-  <text x="40" y="964" class="section">3. 자료 흐름 (검증 한 번)</text>
+  <text x="40" y="964" class="section">4. 자료 흐름 (검증 한 번)</text>
 
   <rect x="40" y="984" width="150" height="56" class="data"/>
-  <text x="56" y="1008" class="name">STL 파일</text>
-  <text x="56" y="1028" class="small">설계 형상</text>
+  <text x="56" y="1008" class="name">설계 파일</text>
+  <text x="56" y="1028" class="small">STL, STEP, IGES</text>
   <rect x="230" y="984" width="170" height="56" class="data"/>
   <text x="246" y="1008" class="name">geom::Mesh</text>
-  <text x="246" y="1028" class="small">io::readStl</text>
+  <text x="246" y="1028" class="small">cad::readDesign</text>
   <rect x="440" y="984" width="250" height="56" class="data"/>
   <text x="456" y="1008" class="name">설계 Z-map</text>
   <text x="456" y="1028" class="small">makeDesignMap · 격자점별 최고 Z</text>
@@ -262,8 +319,8 @@
   <!-- ===================== 상속과 범례 ===================== -->
   <rect x="40" y="1250" width="900" height="60" class="note"/>
   <text x="56" y="1274" class="name">클래스 상속</text>
-  <text x="150" y="1274" class="small">가상 함수나 기반 클래스를 쓰지 않는다. 모든 클래스는 소유(멤버로 가짐)와 참조로만 연결된다.</text>
-  <text x="150" y="1296" class="small">예외는 CutDiffCli의 UsageError(std::runtime_error 상속) 하나뿐이다.</text>
+  <text x="150" y="1274" class="small">클래스는 소유(멤버로 가짐)와 참조로만 연결된다. 상속은 다음뿐이다.</text>
+  <text x="150" y="1296" class="small">UsageError, cad::LoadCanceled, util::Canceled : std::runtime_error · StepIgesReader.cpp 내부: ProgressRelay, ProgressFileBuf</text>
 
   <rect x="980" y="1250" width="580" height="60" fill="#ffffff" stroke="#cbd2d9" rx="8"/>
   <rect x="996" y="1262" width="22" height="14" class="cls"/><text x="1026" y="1274" class="small">클래스, 소스</text>
@@ -272,4 +329,6 @@
   <path d="M996,1294 L1030,1294" class="line"/><text x="1040" y="1298" class="small">의존, 흐름</text>
   <path d="M1126,1294 L1160,1294" class="lineBlue"/><text x="1170" y="1298" class="small">참조, 소유 (뷰어 내부)</text>
   <text x="1352" y="1274" class="sub">점선 = 폴더 묶음</text>
+  <rect x="1352" y="1286" width="22" height="14" class="ext"/><text x="1382" y="1298" class="small">외부 라이브러리</text>
+  </g>
 </svg>

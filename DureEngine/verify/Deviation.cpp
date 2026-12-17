@@ -21,6 +21,7 @@ DeviationMap computeDeviation(const zmap::ZMap& cut, const zmap::ZMap& design, d
     dev.deviation.assign(cut.z.size(), 0.0);
     dev.cls.assign(cut.z.size(), CellClass::NoData);
 
+    const bool hasLines = cut.line.size() == cut.z.size(); // 줄 번호가 없는 Z-map은 모두 절삭된 것으로 본다
     for (std::size_t i = 0; i < cut.z.size(); ++i) {
         if (design.z[i] == zmap::ZMap::kNoZ) {
             ++dev.noDataCount;
@@ -28,7 +29,11 @@ DeviationMap computeDeviation(const zmap::ZMap& cut, const zmap::ZMap& design, d
         }
         const double d = cut.z[i] - design.z[i];
         dev.deviation[i] = d;
-        if (d > tolerance) {
+        if (hasLines && cut.line[i] == 0) {
+            // 공구가 지나지 않은 칸: 소재가 그대로 남아 있을 뿐, 이 프로그램이 덜 깎은 것이 아니다.
+            dev.cls[i] = CellClass::Uncut;
+            ++dev.uncutCount;
+        } else if (d > tolerance) {
             dev.cls[i] = CellClass::Excess;
             ++dev.excessCount;
         } else if (d < -tolerance) {

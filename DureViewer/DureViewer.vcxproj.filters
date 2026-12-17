@@ -37,6 +37,9 @@
     <CustomBuild Include="shaders\mesh.frag">
       <Filter>셰이더</Filter>
     </CustomBuild>
+    <CustomBuild Include="shaders\mesh_map.frag">
+      <Filter>셰이더</Filter>
+    </CustomBuild>
     <CustomBuild Include="shaders\mesh.vert">
       <Filter>셰이더</Filter>
     </CustomBuild>
@@ -54,6 +57,9 @@
     <ClInclude Include="app\Overlay.h">
       <Filter>헤더 파일</Filter>
     </ClInclude>
+    <ClInclude Include="app\ResultView.h">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
     <ClInclude Include="app\SceneMesh.h">
       <Filter>헤더 파일</Filter>
     </ClInclude>
@@ -61,6 +67,9 @@
       <Filter>헤더 파일</Filter>
     </ClInclude>
     <ClInclude Include="platform\FileDialog.h">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
+    <ClInclude Include="platform\CodePanel.h">
       <Filter>헤더 파일</Filter>
     </ClInclude>
     <ClInclude Include="platform\MainFrame.h">
@@ -86,6 +95,9 @@
     <ClCompile Include="app\Overlay.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>
+    <ClCompile Include="app\ResultView.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
     <ClCompile Include="app\SceneMesh.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>
@@ -93,6 +105,9 @@
       <Filter>소스 파일</Filter>
     </ClCompile>
     <ClCompile Include="platform\FileDialog.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClCompile Include="platform\CodePanel.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>
     <ClCompile Include="platform\MainFrame.cpp">

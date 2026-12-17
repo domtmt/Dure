@@ -1,10 +1,15 @@
 #include "nc/NcParser.h"
 
+#include <algorithm>
 #include <cctype>
 #include <charconv>
 #include <cmath>
 #include <fstream>
+#include <iterator>
+#include <sstream>
 #include <stdexcept>
+
+#include "nc/HeidenhainParser.h"
 
 namespace dure::nc {
 
@@ -76,9 +81,11 @@ std::vector<Word> tokenize(const std::string& text) {
     return words;
 }
 
-} // namespace
+// 이만큼의 줄마다 진행 상황을 알린다.
+constexpr std::uint32_t kReportLines = 4096;
 
-NcParseResult parseNc(std::istream& in) {
+// ISO G코드를 해석한다. size는 전체 글자 수(진행률 계산용)다.
+NcParseResult parseIso(std::istream& in, std::size_t size, const util::Progress& progress) {
     NcParseResult result;
 
     geom::Vec3 pos;                    // 현재 위치
@@ -93,6 +100,10 @@ NcParseResult parseNc(std::istream& in) {
     std::uint32_t lineNo = 0; // N 번호가 아니라 파일의 실제 줄 번호
     while (std::getline(in, line)) {
         ++lineNo;
+        if (progress && lineNo % kReportLines == 0 && size > 0) {
+            const double at = static_cast<double>(in.tellg());
+            if (at >= 0.0) util::report(progress, (std::min)(at / static_cast<double>(size), 1.0));
+        }
         const std::vector<Word> words = tokenize(stripComments(line));
 
         bool hasX = false, hasY = false, hasZ = false;
@@ -165,6 +176,27 @@ NcParseResult parseNc(std::istream& in) {
         result.program.segments.push_back(seg);
         pos = target;
     }
+    return result;
+}
+
+} // namespace
+
+NcParseResult parseNc(std::istream& in) {
+    // 형식을 알아보려면 앞부분을 먼저 봐야 하므로 전체를 읽어 둔다.
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    return parseNcText(text);
+}
+
+NcParseResult parseNcText(const std::string& text, const util::Progress& progress) {
+    util::report(progress, 0.0);
+    NcParseResult result;
+    if (isHeidenhain(text)) {
+        result = parseHeidenhain(text, progress);
+    } else {
+        std::istringstream stream(text);
+        result = parseIso(stream, text.size(), progress);
+    }
+    util::report(progress, 1.0);
     return result;
 }
 

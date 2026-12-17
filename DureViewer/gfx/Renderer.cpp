@@ -16,6 +16,9 @@ const std::uint32_t kMeshVertSpv[] =
 const std::uint32_t kMeshFragSpv[] =
 #include "mesh.frag.inc"
 ;
+const std::uint32_t kMeshMapFragSpv[] =
+#include "mesh_map.frag.inc"
+;
 const std::uint32_t kUiVertSpv[] =
 #include "ui.vert.inc"
 ;
@@ -26,7 +29,9 @@ const std::uint32_t kUiFragSpv[] =
 // 3차원 셰이더로 넘기는 상수. 셰이더의 PushConstants와 배치가 같아야 한다.
 struct PushConstants {
     float mvp[16];
-    float light[4];
+    float light[4];  // w: 1이면 면 법선을 셰이더에서 구한다 (Mesh::faceNormals)
+    float center[4]; // 화면 가운데에 오는 점
+    float map[4];    // 색 지도의 범위 (colorMapRect_)
 };
 
 // 표면이 지원하는 형식 중 BGRA 8비트(sRGB 변환 없음)를 우선 고른다.
@@ -66,7 +71,7 @@ void transitionImage(VkCommandBuffer cmd, VkImage image, VkImageAspectFlags aspe
     barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.image = image;
     barrier.subresourceRange.aspectMask = aspect;
-    barrier.subresourceRange.levelCount = 1;
+    barrier.subresourceRange.levelCount = VK_REMAINING_MIP_LEVELS;
     barrier.subresourceRange.layerCount = 1;
 
     VkDependencyInfo dep{};
@@ -88,8 +93,8 @@ VkShaderModule createShader(VkDevice device, const std::uint32_t* code, std::siz
 
 } // namespace
 
-Renderer::Renderer(VulkanDevice& device, int width, int height)
-    : dev_(device), width_(width), height_(height) {
+Renderer::Renderer(VulkanDevice& device, int width, int height, bool vsync)
+    : dev_(device), width_(width), height_(height), vsync_(vsync) {
     try {
         surfaceFormat_ = chooseSurfaceFormat(dev_.physicalDevice(), dev_.surface());
         chooseSampleCount();
@@ -121,6 +126,8 @@ void Renderer::destroy() {
     destroyBuffer(atlasStaging_);
 
     if (uiPipeline_) { vkDestroyPipeline(d, uiPipeline_, nullptr); uiPipeline_ = VK_NULL_HANDLE; }
+    if (mapPipeline_) { vkDestroyPipeline(d, mapPipeline_, nullptr); mapPipeline_ = VK_NULL_HANDLE; }
+    if (mapLayout_) { vkDestroyPipelineLayout(d, mapLayout_, nullptr); mapLayout_ = VK_NULL_HANDLE; }
     if (trianglePipeline_) { vkDestroyPipeline(d, trianglePipeline_, nullptr); trianglePipeline_ = VK_NULL_HANDLE; }
     if (linePipeline_) { vkDestroyPipeline(d, linePipeline_, nullptr); linePipeline_ = VK_NULL_HANDLE; }
     if (uiLayout_) { vkDestroyPipelineLayout(d, uiLayout_, nullptr); uiLayout_ = VK_NULL_HANDLE; }
@@ -129,6 +136,8 @@ void Renderer::destroy() {
     if (descriptorPool_) { vkDestroyDescriptorPool(d, descriptorPool_, nullptr); descriptorPool_ = VK_NULL_HANDLE; }
     if (textSetLayout_) { vkDestroyDescriptorSetLayout(d, textSetLayout_, nullptr); textSetLayout_ = VK_NULL_HANDLE; }
     if (textSampler_) { vkDestroySampler(d, textSampler_, nullptr); textSampler_ = VK_NULL_HANDLE; }
+    if (colorMapSampler_) { vkDestroySampler(d, colorMapSampler_, nullptr); colorMapSampler_ = VK_NULL_HANDLE; }
+    destroyImage(colorMapImage_);
     destroyImage(textImage_);
 
     destroyRenderTargets();
@@ -169,8 +178,11 @@ std::uint32_t Renderer::findMemoryType(std::uint32_t typeBits, VkMemoryPropertyF
     throw std::runtime_error("vulkan: no suitable memory type");
 }
 
-// CPU에서 바로 쓸 수 있는(매핑된) 버퍼를 만든다. 단순함을 위해 모든 버퍼를 이 방식으로 만든다.
-Renderer::Buffer Renderer::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage) {
+// 버퍼를 만든다.
+//   gpuOnly = false: CPU에서 바로 쓸 수 있는(매핑된) 버퍼. 매 프레임 다시 채우는 것(2차원 요소)과 복사용 중간 버퍼에 쓴다.
+//                    외장 GPU에서는 이 메모리가 본체 메모리에 있어, GPU가 그릴 때마다 가져다 읽느라 느리다.
+//   gpuOnly = true : GPU 전용 메모리의 버퍼. CPU에서는 쓸 수 없고 다른 버퍼에서 복사해 넣는다 (createStaticBuffer).
+Renderer::Buffer Renderer::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage, bool gpuOnly) {
     const VkDevice d = dev_.device();
     Buffer b;
     b.size = size;
@@ -189,15 +201,88 @@ Renderer::Buffer Renderer::createBuffer(VkDeviceSize size, VkBufferUsageFlags us
         alloc.allocationSize = req.size;
         alloc.memoryTypeIndex = findMemoryType(
             req.memoryTypeBits,
-            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+            gpuOnly ? VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT
+                    : VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         vkCheck(vkAllocateMemory(d, &alloc, nullptr, &b.memory), "vkAllocateMemory");
         vkCheck(vkBindBufferMemory(d, b.buffer, b.memory, 0), "vkBindBufferMemory");
-        vkCheck(vkMapMemory(d, b.memory, 0, VK_WHOLE_SIZE, 0, &b.mapped), "vkMapMemory");
+        if (!gpuOnly) vkCheck(vkMapMemory(d, b.memory, 0, VK_WHOLE_SIZE, 0, &b.mapped), "vkMapMemory");
     } catch (...) {
         destroyBuffer(b);
         throw;
     }
     return b;
+}
+
+// 형상 버퍼는 한 번 올리면 바뀌지 않으므로 GPU 전용 메모리에 둔다.
+// CPU에서 쓸 수 있는 중간 버퍼에 먼저 담아 두고, copyStaged에서 GPU에게 복사를 시킨다.
+Renderer::Staged Renderer::createStaticBuffer(const void* data, VkDeviceSize size, VkBufferUsageFlags usage) {
+    Staged s;
+    try {
+        s.target = createBuffer(size, usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
+    } catch (const std::exception&) {
+        // GPU 메모리가 모자라면 느리더라도 CPU 쪽 메모리의 버퍼를 형상 버퍼로 쓴다.
+        s.target = createBuffer(size, usage);
+        std::memcpy(s.target.mapped, data, static_cast<std::size_t>(size));
+        return s;
+    }
+    try {
+        s.staging = createBuffer(size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+    } catch (...) {
+        destroyBuffer(s.target);
+        throw;
+    }
+    std::memcpy(s.staging.mapped, data, static_cast<std::size_t>(size));
+    return s;
+}
+
+// 중간 버퍼의 내용을 GPU 전용 버퍼로 복사하고, 끝나기를 기다렸다가 중간 버퍼를 없앤다.
+// 실패하면 중간 버퍼만 없애고 예외를 던진다 (target은 부른 쪽이 없앤다).
+void Renderer::copyStaged(Staged* items, std::size_t count) {
+    const VkDevice d = dev_.device();
+    VkCommandBuffer cmd = VK_NULL_HANDLE;
+    const auto cleanup = [&] {
+        if (cmd) vkFreeCommandBuffers(d, commandPool_, 1, &cmd);
+        for (std::size_t i = 0; i < count; ++i) destroyBuffer(items[i].staging);
+    };
+    try {
+        bool any = false;
+        for (std::size_t i = 0; i < count; ++i) any = any || items[i].staging.buffer != VK_NULL_HANDLE;
+        if (any) {
+            // 매 프레임 쓰는 명령 버퍼와 따로, 이 복사에만 쓰는 명령 버퍼를 만든다.
+            VkCommandBufferAllocateInfo allocInfo{};
+            allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+            allocInfo.commandPool = commandPool_;
+            allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+            allocInfo.commandBufferCount = 1;
+            vkCheck(vkAllocateCommandBuffers(d, &allocInfo, &cmd), "vkAllocateCommandBuffers");
+
+            VkCommandBufferBeginInfo begin{};
+            begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+            begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+            vkCheck(vkBeginCommandBuffer(cmd, &begin), "vkBeginCommandBuffer");
+            for (std::size_t i = 0; i < count; ++i) {
+                if (!items[i].staging.buffer) continue;
+                VkBufferCopy region{};
+                region.size = items[i].staging.size;
+                vkCmdCopyBuffer(cmd, items[i].staging.buffer, items[i].target.buffer, 1, &region);
+            }
+            vkCheck(vkEndCommandBuffer(cmd), "vkEndCommandBuffer");
+
+            VkCommandBufferSubmitInfo cmdInfo{};
+            cmdInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+            cmdInfo.commandBuffer = cmd;
+            VkSubmitInfo2 submit{};
+            submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+            submit.commandBufferInfoCount = 1;
+            submit.pCommandBufferInfos = &cmdInfo;
+            vkCheck(vkQueueSubmit2(dev_.queue(), 1, &submit, VK_NULL_HANDLE), "vkQueueSubmit2");
+            vkCheck(vkQueueWaitIdle(dev_.queue()), "vkQueueWaitIdle"); // 복사가 끝나야 중간 버퍼를 없앨 수 있다
+        }
+    } catch (...) {
+        cleanup();
+        throw;
+    }
+    cleanup();
 }
 
 void Renderer::destroyBuffer(Buffer& b) {
@@ -209,7 +294,7 @@ void Renderer::destroyBuffer(Buffer& b) {
 
 Renderer::Image Renderer::createImage(VkFormat format, VkExtent2D extent,
                                       VkSampleCountFlagBits samples, VkImageUsageFlags usage,
-                                      VkImageAspectFlags aspect) {
+                                      VkImageAspectFlags aspect, std::uint32_t mipLevels) {
     const VkDevice d = dev_.device();
     Image img;
     try {
@@ -218,7 +303,7 @@ Renderer::Image Renderer::createImage(VkFormat format, VkExtent2D extent,
         info.imageType = VK_IMAGE_TYPE_2D;
         info.format = format;
         info.extent = { extent.width, extent.height, 1 };
-        info.mipLevels = 1;
+        info.mipLevels = mipLevels;
         info.arrayLayers = 1;
         info.samples = samples;
         info.tiling = VK_IMAGE_TILING_OPTIMAL;
@@ -240,7 +325,7 @@ Renderer::Image Renderer::createImage(VkFormat format, VkExtent2D extent,
         viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
         viewInfo.format = format;
         viewInfo.subresourceRange.aspectMask = aspect;
-        viewInfo.subresourceRange.levelCount = 1;
+        viewInfo.subresourceRange.levelCount = mipLevels;
         viewInfo.subresourceRange.layerCount = 1;
         vkCheck(vkCreateImageView(d, &viewInfo, nullptr, &img.view), "vkCreateImageView");
     } catch (...) {
@@ -259,22 +344,31 @@ void Renderer::destroyImage(Image& img) {
 }
 
 int Renderer::createMesh(const std::vector<Vertex>& vertices,
-                         const std::vector<std::uint32_t>& indices, bool lines) {
+                         const std::vector<std::uint32_t>& indices, bool lines, bool faceNormals) {
     if (vertices.empty()) throw std::runtime_error("renderer: mesh has no vertices");
 
     Mesh mesh;
     mesh.lines = lines;
+    mesh.faceNormals = faceNormals && !lines;
     mesh.used = true;
     mesh.vertexCount = static_cast<std::uint32_t>(vertices.size());
     mesh.indexCount = static_cast<std::uint32_t>(indices.size());
     try {
-        mesh.vertices = createBuffer(vertices.size() * sizeof(Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
-        std::memcpy(mesh.vertices.mapped, vertices.data(), vertices.size() * sizeof(Vertex));
+        Staged staged[2];
+        staged[0] = createStaticBuffer(vertices.data(), vertices.size() * sizeof(Vertex),
+                                       VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+        mesh.vertices = staged[0].target;
         if (!indices.empty()) {
-            mesh.indices = createBuffer(indices.size() * sizeof(std::uint32_t),
-                                        VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
-            std::memcpy(mesh.indices.mapped, indices.data(), indices.size() * sizeof(std::uint32_t));
+            try {
+                staged[1] = createStaticBuffer(indices.data(), indices.size() * sizeof(std::uint32_t),
+                                               VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+            } catch (...) {
+                destroyBuffer(staged[0].staging);
+                throw;
+            }
+            mesh.indices = staged[1].target;
         }
+        copyStaged(staged, 2); // 정점과 인덱스를 한 번에 복사한다
     } catch (...) {
         destroyBuffer(mesh.vertices);
         destroyBuffer(mesh.indices);
@@ -298,6 +392,116 @@ void Renderer::destroyMesh(int id) {
     destroyBuffer(meshes_[id].vertices);
     destroyBuffer(meshes_[id].indices);
     meshes_[id] = Mesh{};
+}
+
+int Renderer::maxTextureSize() const {
+    VkPhysicalDeviceProperties props{};
+    vkGetPhysicalDeviceProperties(dev_.physicalDevice(), &props);
+    return static_cast<int>((std::min)(props.limits.maxImageDimension2D, 1u << 30));
+}
+
+void Renderer::clearColorMap() {
+    if (!hasColorMap()) return;
+    vkDeviceWaitIdle(dev_.device()); // 그리는 중인 텍스처를 없애지 않도록 기다린다
+    destroyImage(colorMapImage_);
+}
+
+void Renderer::setColorMap(const ColorMap& map) {
+    if (map.nx <= 0 || map.ny <= 0 || map.levels.empty()) throw std::runtime_error("renderer: empty color map");
+    const VkDevice d = dev_.device();
+    clearColorMap();
+
+    // 단계마다 크기를 확인하고 전체 바이트 수를 센다.
+    const std::uint32_t levelCount = static_cast<std::uint32_t>(map.levels.size());
+    VkDeviceSize total = 0;
+    for (std::uint32_t k = 0; k < levelCount; ++k) {
+        const std::size_t w = static_cast<std::size_t>((std::max)(1, map.nx >> k));
+        const std::size_t h = static_cast<std::size_t>((std::max)(1, map.ny >> k));
+        if (map.levels[k].size() != w * h * 4) throw std::runtime_error("renderer: color map level size mismatch");
+        total += map.levels[k].size();
+    }
+
+    Buffer staging;
+    VkCommandBuffer cmd = VK_NULL_HANDLE;
+    try {
+        const VkExtent2D size{ static_cast<std::uint32_t>(map.nx), static_cast<std::uint32_t>(map.ny) };
+        colorMapImage_ = createImage(VK_FORMAT_R8G8B8A8_UNORM, size, VK_SAMPLE_COUNT_1_BIT,
+                                     VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                                     VK_IMAGE_ASPECT_COLOR_BIT, levelCount);
+
+        // 모든 단계를 중간 버퍼 하나에 이어 담고, 단계마다 자기 자리에서 텍스처로 복사한다.
+        staging = createBuffer(total, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+        std::vector<VkBufferImageCopy> regions(levelCount);
+        VkDeviceSize offset = 0;
+        for (std::uint32_t k = 0; k < levelCount; ++k) {
+            std::memcpy(static_cast<char*>(staging.mapped) + offset, map.levels[k].data(), map.levels[k].size());
+            regions[k].bufferOffset = offset;
+            regions[k].imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+            regions[k].imageSubresource.mipLevel = k;
+            regions[k].imageSubresource.layerCount = 1;
+            regions[k].imageExtent = { static_cast<std::uint32_t>((std::max)(1, map.nx >> k)),
+                                       static_cast<std::uint32_t>((std::max)(1, map.ny >> k)), 1 };
+            offset += map.levels[k].size();
+        }
+
+        VkCommandBufferAllocateInfo allocInfo{};
+        allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+        allocInfo.commandPool = commandPool_;
+        allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        allocInfo.commandBufferCount = 1;
+        vkCheck(vkAllocateCommandBuffers(d, &allocInfo, &cmd), "vkAllocateCommandBuffers");
+        VkCommandBufferBeginInfo begin{};
+        begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+        begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        vkCheck(vkBeginCommandBuffer(cmd, &begin), "vkBeginCommandBuffer");
+        transitionImage(cmd, colorMapImage_.image, VK_IMAGE_ASPECT_COLOR_BIT,
+                        VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                        VK_PIPELINE_STAGE_2_NONE, 0,
+                        VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        vkCmdCopyBufferToImage(cmd, staging.buffer, colorMapImage_.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                               levelCount, regions.data());
+        transitionImage(cmd, colorMapImage_.image, VK_IMAGE_ASPECT_COLOR_BIT,
+                        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                        VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                        VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+        vkCheck(vkEndCommandBuffer(cmd), "vkEndCommandBuffer");
+
+        VkCommandBufferSubmitInfo cmdInfo{};
+        cmdInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
+        cmdInfo.commandBuffer = cmd;
+        VkSubmitInfo2 submit{};
+        submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+        submit.commandBufferInfoCount = 1;
+        submit.pCommandBufferInfos = &cmdInfo;
+        vkCheck(vkQueueSubmit2(dev_.queue(), 1, &submit, VK_NULL_HANDLE), "vkQueueSubmit2");
+        vkCheck(vkQueueWaitIdle(dev_.queue()), "vkQueueWaitIdle");
+    } catch (...) {
+        if (cmd) vkFreeCommandBuffers(d, commandPool_, 1, &cmd);
+        destroyBuffer(staging);
+        destroyImage(colorMapImage_);
+        throw;
+    }
+    vkFreeCommandBuffers(d, commandPool_, 1, &cmd);
+    destroyBuffer(staging);
+
+    // 셰이더의 텍스처 자리에 연결한다.
+    VkDescriptorImageInfo imageInfo{};
+    imageInfo.sampler = colorMapSampler_;
+    imageInfo.imageView = colorMapImage_.view;
+    imageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkWriteDescriptorSet write{};
+    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    write.dstSet = colorMapSet_;
+    write.dstBinding = 0;
+    write.descriptorCount = 1;
+    write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    write.pImageInfo = &imageInfo;
+    vkUpdateDescriptorSets(d, 1, &write, 0, nullptr);
+
+    colorMapRect_[0] = static_cast<float>(map.minX);
+    colorMapRect_[1] = static_cast<float>(map.minY);
+    colorMapRect_[2] = static_cast<float>(1.0 / map.sizeX);
+    colorMapRect_[3] = static_cast<float>(1.0 / map.sizeY);
 }
 
 // ---------------------------------------------------------------------------
@@ -367,10 +571,10 @@ void Renderer::createTextTexture() {
 
     VkDescriptorPoolSize poolSize{};
     poolSize.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    poolSize.descriptorCount = 1;
+    poolSize.descriptorCount = 2; // 글자 텍스처와 색 지도
     VkDescriptorPoolCreateInfo poolInfo{};
     poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    poolInfo.maxSets = 1;
+    poolInfo.maxSets = 2;
     poolInfo.poolSizeCount = 1;
     poolInfo.pPoolSizes = &poolSize;
     vkCheck(vkCreateDescriptorPool(d, &poolInfo, nullptr, &descriptorPool_), "vkCreateDescriptorPool");
@@ -381,6 +585,14 @@ void Renderer::createTextTexture() {
     allocInfo.descriptorSetCount = 1;
     allocInfo.pSetLayouts = &textSetLayout_;
     vkCheck(vkAllocateDescriptorSets(d, &allocInfo, &textSet_), "vkAllocateDescriptorSets");
+    // 색 지도도 같은 모양(텍스처 하나)의 연결 정보를 쓴다. 텍스처는 setColorMap에서 연결한다.
+    vkCheck(vkAllocateDescriptorSets(d, &allocInfo, &colorMapSet_), "vkAllocateDescriptorSets");
+
+    // 색 지도용 샘플러: 축소해 볼 때는 작은 단계를 읽는다.
+    VkSamplerCreateInfo mapSamplerInfo = samplerInfo;
+    mapSamplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+    mapSamplerInfo.maxLod = VK_LOD_CLAMP_NONE;
+    vkCheck(vkCreateSampler(d, &mapSamplerInfo, nullptr, &colorMapSampler_), "vkCreateSampler");
 
     VkDescriptorImageInfo imageInfo{};
     imageInfo.sampler = textSampler_;
@@ -410,6 +622,12 @@ void Renderer::createPipelines() {
     vkCheck(vkCreatePipelineLayout(d, &meshLayoutInfo, nullptr, &meshLayout_),
             "vkCreatePipelineLayout");
 
+    // 3차원 + 색 지도: 같은 상수에 텍스처 하나가 더 붙는다.
+    VkPipelineLayoutCreateInfo mapLayoutInfo = meshLayoutInfo;
+    mapLayoutInfo.setLayoutCount = 1;
+    mapLayoutInfo.pSetLayouts = &textSetLayout_;
+    vkCheck(vkCreatePipelineLayout(d, &mapLayoutInfo, nullptr, &mapLayout_), "vkCreatePipelineLayout");
+
     // 2차원: 글자 텍스처 하나
     VkPipelineLayoutCreateInfo uiLayoutInfo{};
     uiLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
@@ -417,15 +635,18 @@ void Renderer::createPipelines() {
     uiLayoutInfo.pSetLayouts = &textSetLayout_;
     vkCheck(vkCreatePipelineLayout(d, &uiLayoutInfo, nullptr, &uiLayout_), "vkCreatePipelineLayout");
 
-    VkShaderModule modules[4] = {};
+    VkShaderModule modules[5] = {};
     try {
         modules[0] = createShader(d, kMeshVertSpv, sizeof(kMeshVertSpv));
         modules[1] = createShader(d, kMeshFragSpv, sizeof(kMeshFragSpv));
         modules[2] = createShader(d, kUiVertSpv, sizeof(kUiVertSpv));
         modules[3] = createShader(d, kUiFragSpv, sizeof(kUiFragSpv));
         // 같은 셰이더로 삼각형용과 선용 파이프라인을 따로 만든다.
-        trianglePipeline_ = createMeshPipeline(modules[0], modules[1], VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
-        linePipeline_ = createMeshPipeline(modules[0], modules[1], VK_PRIMITIVE_TOPOLOGY_LINE_LIST);
+        modules[4] = createShader(d, kMeshMapFragSpv, sizeof(kMeshMapFragSpv));
+        trianglePipeline_ = createMeshPipeline(modules[0], modules[1], VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, meshLayout_);
+        linePipeline_ = createMeshPipeline(modules[0], modules[1], VK_PRIMITIVE_TOPOLOGY_LINE_LIST, meshLayout_);
+        // 색 지도를 입히는 면: 정점 셰이더는 같고 색을 정하는 셰이더만 다르다.
+        mapPipeline_ = createMeshPipeline(modules[0], modules[4], VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, mapLayout_);
         uiPipeline_ = createUiPipeline(modules[2], modules[3]);
     } catch (...) {
         for (VkShaderModule m : modules) if (m) vkDestroyShaderModule(d, m, nullptr);
@@ -480,7 +701,7 @@ struct PipelineCommon {
 
 // 3차원 형상용: 깊이 검사를 하고 색을 그대로 덮어쓴다.
 VkPipeline Renderer::createMeshPipeline(VkShaderModule vert, VkShaderModule frag,
-                                        VkPrimitiveTopology topology) {
+                                        VkPrimitiveTopology topology, VkPipelineLayout layout) {
     PipelineCommon common(vert, frag, samples_);
 
     // 정점 형식: Vertex 구조체의 각 필드가 셰이더의 어느 입력으로 가는지
@@ -542,7 +763,7 @@ VkPipeline Renderer::createMeshPipeline(VkShaderModule vert, VkShaderModule frag
     info.pDepthStencilState = &depth;
     info.pColorBlendState = &blend;
     info.pDynamicState = &common.dynamic;
-    info.layout = meshLayout_;
+    info.layout = layout;
 
     VkPipeline pipeline = VK_NULL_HANDLE;
     vkCheck(vkCreateGraphicsPipelines(dev_.device(), VK_NULL_HANDLE, 1, &info, nullptr, &pipeline),
@@ -694,6 +915,16 @@ void Renderer::createSwapchain() {
     info.preTransform = caps.currentTransform;
     info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     info.presentMode = VK_PRESENT_MODE_FIFO_KHR; // 수직 동기. 모든 장치가 지원한다
+    if (!vsync_) {
+        // 성능 측정용: 기다리지 않는 방식이 있으면 그것을 쓴다.
+        std::uint32_t modeCount = 0;
+        vkGetPhysicalDeviceSurfacePresentModesKHR(dev_.physicalDevice(), dev_.surface(), &modeCount, nullptr);
+        std::vector<VkPresentModeKHR> modes(modeCount);
+        vkGetPhysicalDeviceSurfacePresentModesKHR(dev_.physicalDevice(), dev_.surface(), &modeCount, modes.data());
+        for (VkPresentModeKHR mode : modes) {
+            if (mode == VK_PRESENT_MODE_IMMEDIATE_KHR) info.presentMode = mode;
+        }
+    }
     info.clipped = VK_TRUE;
     info.oldSwapchain = old;
     VkSwapchainKHR created = VK_NULL_HANDLE;
@@ -855,17 +1086,30 @@ void Renderer::recordCommands(std::uint32_t imageIndex, const FrameScene& scene,
 
     // 2. 3차원 형상
     PushConstants pc{};
-    std::memcpy(pc.mvp, scene.mvp, sizeof(pc.mvp));
     pc.light[0] = scene.light[0];
     pc.light[1] = scene.light[1];
     pc.light[2] = scene.light[2];
+    pc.center[0] = scene.center[0];
+    pc.center[1] = scene.center[1];
+    pc.center[2] = scene.center[2];
     const VkShaderStageFlags pcStages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     for (int id : scene.meshes) {
         if (id < 0 || id >= static_cast<int>(meshes_.size()) || !meshes_[id].used) continue;
         const Mesh& m = meshes_[id];
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                          m.lines ? linePipeline_ : trianglePipeline_);
-        vkCmdPushConstants(cmd, meshLayout_, pcStages, 0, sizeof(pc), &pc);
+        std::memcpy(pc.mvp, m.lines ? scene.lineMvp : scene.mvp, sizeof(pc.mvp));
+        pc.light[3] = m.faceNormals ? 1.0f : 0.0f;
+        if (id == scene.colorMapMesh && !m.lines && hasColorMap()) {
+            // 색 지도를 입혀 그린다.
+            std::memcpy(pc.map, colorMapRect_, sizeof(pc.map));
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, mapPipeline_);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, mapLayout_, 0, 1, &colorMapSet_,
+                                    0, nullptr);
+            vkCmdPushConstants(cmd, mapLayout_, pcStages, 0, sizeof(pc), &pc);
+        } else {
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                              m.lines ? linePipeline_ : trianglePipeline_);
+            vkCmdPushConstants(cmd, meshLayout_, pcStages, 0, sizeof(pc), &pc);
+        }
         vkCmdBindVertexBuffers(cmd, 0, 1, &m.vertices.buffer, &zero);
         if (m.indexCount > 0) {
             vkCmdBindIndexBuffer(cmd, m.indices.buffer, 0, VK_INDEX_TYPE_UINT32);
